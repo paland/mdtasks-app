@@ -11,6 +11,7 @@ import {
 } from "../../src/index.js";
 import { AuthError, type GitHubConfig, GitHubStorage, NetworkError, defaultArchivePath } from "./github.js";
 import * as store from "./store.js";
+import { splitTags } from "./tags.js";
 import { type Op, applyOp, archiveCompleted, flush } from "./sync.js";
 
 type View = "today" | "upcoming" | "done";
@@ -274,13 +275,10 @@ function list(all: Item[], today: ISODate): HTMLElement {
   return root;
 }
 
-function descNodes(text: string): Node[] {
-  return text.split(/(#[\w/-]+)/).map((part) => (part.startsWith("#") ? h("span", { class: "tag" }, part) : document.createTextNode(part)));
-}
-
 function row(item: Item, today: ISODate): HTMLElement {
   const { task } = item;
   const done = isDone(task);
+  const { text, tags } = splitTags(task.description);
   const chips: HTMLElement[] = [];
   const w = when(task);
   if (w && !done) {
@@ -293,6 +291,7 @@ function row(item: Item, today: ISODate): HTMLElement {
       title: ok ? undefined : "Repeat rule not recognised: completing this will not create the next occurrence",
     }, `${ok ? "\u21BB" : "\u26A0"} ${task.recurrenceText}`));
   }
+  for (const tag of tags) chips.push(h("span", { class: "chip tag" }, tag));
   return h("li", { class: done ? "task done" : "task" },
     h("button", {
       class: "check",
@@ -300,7 +299,7 @@ function row(item: Item, today: ISODate): HTMLElement {
       onclick: () => act(done ? { type: "reopen", raw: item.raw } : { type: "complete", raw: item.raw, today: todayISO() }),
     }, done ? "\u2713" : ""),
     h("div", { class: "body", onclick: () => openTaskForm(item) },
-      h("div", { class: "desc" }, ...descNodes(task.description)),
+      h("div", { class: "desc" }, text),
       chips.length ? h("div", { class: "meta" }, ...chips) : null,
     ),
   );
