@@ -79,7 +79,7 @@ function dateLabel(d: ISODate, today: ISODate): string {
   return dt.toLocaleDateString(undefined, opts);
 }
 
-const when = (t: Task): ISODate | null => t.due ?? t.scheduled ?? t.start;
+const when = (t: Task): ISODate | null => t.due;
 const isOpen = (t: Task): boolean => !isDone(t) && t.status !== "-";
 
 function items(): Item[] {
@@ -343,7 +343,6 @@ function openTaskForm(existing?: Item): void {
   const rule = (base.recurrenceText ?? "").replace(/\s+when done$/i, "");
   const desc = h("input", { type: "text", value: base.description, placeholder: "What needs doing?", required: true, enterkeyhint: "done" });
   const due = h("input", { type: "date", value: base.due ?? "" });
-  const sched = h("input", { type: "date", value: base.scheduled ?? "" });
   const repeat = h("input", { type: "text", value: rule, placeholder: "e.g. every week", list: "repeat-options", autocapitalize: "none" });
   const whenDone = h("input", { type: "checkbox", checked: base.recurrence?.whenDone ?? false });
   const err = h("div", { class: "error", role: "alert" });
@@ -352,7 +351,7 @@ function openTaskForm(existing?: Item): void {
     const form = h("form", { method: "dialog" },
       h("h3", {}, existing ? "Edit task" : "New task"),
       field("Task", desc),
-      h("div", { class: "row2" }, field("Due", due), field("Scheduled", sched)),
+      field("Due", due),
       field("Repeat", repeat, "every day, every 2 weeks, every weekday, every monday, every month on the 15th, every month on the last"),
       h("label", { class: "check-row" }, whenDone, h("span", {}, "Repeat from the day I complete it")),
       h("datalist", { id: "repeat-options" },
@@ -381,7 +380,7 @@ function openTaskForm(existing?: Item): void {
         err.textContent = "Enter a task description.";
         return;
       }
-      const t: Task = { ...base, description: text, due: due.value || null, scheduled: sched.value || null };
+      const t: Task = { ...base, description: text, due: due.value || null };
       const r = repeat.value.trim().replace(/\s+when done$/i, "");
       if (r) {
         const full = whenDone.checked ? `${r} when done` : r;
