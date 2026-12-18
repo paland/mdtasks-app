@@ -36,7 +36,8 @@ const DATE_FIELDS = {
 type DateField = keyof typeof DATE_FIELDS;
 
 const LINE_RE = /^(\s*)([-*+])\s+\[(.)\]\s?(.*)$/u;
-const STOP = "➕🛫⏳📅✅❌🔁";
+// A repeat rule ends at the next metadata emoji or at the first #tag.
+const STOP = "➕🛫⏳📅✅❌🔁#";
 
 export function parseTask(line: string): Task | null {
   const m = LINE_RE.exec(line);
@@ -72,7 +73,7 @@ export function parseTask(line: string): Task | null {
   if (rm && rm[1] && rm[1].trim()) {
     task.recurrenceText = rm[1].trim();
     task.recurrence = parseRecurrence(task.recurrenceText);
-    rest = rest.replace(rre, "");
+    rest = rest.replace(rre, " ");
   }
 
   task.description = rest.trim();

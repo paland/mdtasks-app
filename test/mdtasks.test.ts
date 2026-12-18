@@ -74,6 +74,34 @@ describe("parseRecurrence", () => {
   });
 });
 
+describe("real-world line shapes", () => {
+  it("accepts 'every week on <day>'", () => {
+    assert.deepEqual(parseRecurrence("every week on Wednesday")?.weekdays, [3]);
+    assert.equal(nextDue("- [ ] a 🔁 every week on Wednesday 📅 2026-12-23"), "2026-12-30");
+    assert.equal(nextDue("- [ ] a 🔁 every 2 weeks on Wednesday 📅 2026-12-23"), "2027-01-06");
+  });
+  it("ends the repeat rule at the first #tag", () => {
+    const t = parseTask("- [ ] Backblaze 💰 $396 📅 2027-02-28 🔁 every year  #1m #autopay #subscription")!;
+    assert.equal(t.recurrenceText, "every year");
+    assert.equal(t.recurrence?.interval, 1);
+    assert.equal(t.description, "Backblaze 💰 $396 #1m #autopay #subscription");
+    assert.equal(t.due, "2027-02-28");
+    const u = parseTask("- [ ] Replace headgear 📅 2027-01-02 🔁 every 6 months when done  #medical")!;
+    assert.equal(u.recurrenceText, "every 6 months when done");
+    assert.equal(u.recurrence?.whenDone, true);
+    assert.equal(u.description, "Replace headgear #medical");
+  });
+  it("keeps an unrecognised rule separate from the tags", () => {
+    const t = parseTask("- [ ] Dropbox 💰 $119.99 📅 2027-05-20 🔁 every 05 02  #1m #autopay")!;
+    assert.equal(t.recurrenceText, "every 05 02");
+    assert.equal(t.recurrence, null);
+    assert.equal(t.description, "Dropbox 💰 $119.99 #1m #autopay");
+  });
+  it("completes a task whose tags follow the rule", () => {
+    assert.equal(nextDue("- [ ] Cord Blood 📅 2027-11-16 🔁 every year #autopay #bill"), "2028-11-16");
+  });
+});
+
 describe("parseTask / serializeTask", () => {
   it("parses metadata in any order and keeps tags in the description", () => {
     const t = parseTask("- [ ] Pay rent #bills 🔁 every month 📅 2026-01-01");

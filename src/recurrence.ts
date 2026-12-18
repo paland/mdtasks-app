@@ -37,7 +37,7 @@ const WEEKDAYS: Record<string, number> = {
  * Supported rules (case-insensitive), each optionally ending in "when done":
  *   every day | every N days | every week | every N weeks | every month | every N months
  *   every year | every N years | every weekday
- *   every monday | every monday, wednesday | every N weeks on monday, friday
+ *   every monday | every monday, wednesday | every week on wednesday | every N weeks on monday, friday
  *   every month on the 15th | every N months on the 15th | every month on the last
  * Returns null when the text is not a recognised rule.
  */
@@ -72,7 +72,7 @@ export function parseRecurrence(text: string): Recurrence | null {
     return { interval, unit: "month", dayOfMonth: day, whenDone };
   }
 
-  m = /^(?:(\d+) weeks? on )?(.+)$/.exec(body);
+  m = /^(?:(?:(\d+) )?weeks? on )?(.+)$/.exec(body);
   if (m && m[2]) {
     const interval = m[1] ? Number(m[1]) : 1;
     if (interval < 1) return null;
