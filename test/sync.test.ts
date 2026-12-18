@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { applyOp, commitMessage, ConflictError, flush, type Op, type Remote } from "../app/src/sync.js";
-import { AuthError, GitHubStorage, NetworkError, fromBase64, toBase64 } from "../app/src/github.js";
+import { applyOp, archiveCompleted, commitMessage, ConflictError, extractCompleted, flush, type Op, type Remote } from "../app/src/sync.js";
+import { AuthError, GitHubStorage, NetworkError, defaultArchivePath, fromBase64, toBase64 } from "../app/src/github.js";
 
 const TODAY = "2026-12-18";
 
@@ -167,5 +167,89 @@ describe("GitHubStorage", () => {
       }) as unknown as typeof fetch).get(),
       NetworkError,
     );
+  });
+});
+
+describe("archiving", () => {
+  const file = [
+    "---",
+    "Cleaning Date: 2026-09-27",
+    "---",
+    "#### Routine",
+    "- [ ] Water plants 📅 2026-12-25",
+    "- [x] Water plants 📅 2026-12-11 ✅ 2026-12-11",
+    "- [x] Old thing ✅ 2026-11-01",
+    "- [x] No date done",
+    "- [-] Cancelled ❌ 2026-11-02",
+    "",
+  ].join("\n");
+
+  it("extracts completed tasks up to a cutoff and keeps everything else", () => {
+    const r = extractCompleted(file, "2026-12-01");
+    assert.deepEqual(r.moved, ["- [x] Old thing ✅ 2026-11-01"]);
+    assert.equal(r.remaining, file.replace("- [x] Old thing ✅ 2026-11-01\n", ""));
+  });
+  it("archives every completed task, including ones with no date, when there is no cutoff", () => {
+    const r = extractCompleted(file, null);
+    assert.equal(r.moved.length, 3);
+    assert.ok(r.remaining.includes("- [ ] Water plants 📅 2026-12-25"));
+    assert.ok(r.remaining.includes("- [-] Cancelled"));
+    assert.ok(r.remaining.includes("Cleaning Date: 2026-09-27"));
+  });
+  it("moves tasks into a new archive file and removes them from the task file", async () => {
+    const main = new FakeRemote(file);
+    const archive = new FakeRemote(null);
+    const r = await archiveCompleted(main, archive, { cutoff: "2026-12-01", today: TODAY });
+    assert.equal(r.moved, 1);
+    assert.equal(archive.content, "# Archive\n\n## Archived 2026-12-18\n- [x] Old thing ✅ 2026-11-01\n");
+    assert.ok(!main.content.includes("Old thing"));
+    assert.ok(main.content.includes("- [x] Water plants 📅 2026-12-11 ✅ 2026-12-11"));
+  });
+  it("appends to an existing archive", async () => {
+    const main = new FakeRemote("- [x] a ✅ 2026-01-01\n- [ ] b\n");
+    const archive = new FakeRemote("# Archive\n\n## Archived 2026-11-01\n- [x] z ✅ 2026-10-01\n");
+    await archiveCompleted(main, archive, { cutoff: null, today: TODAY });
+    assert.equal(
+      archive.content,
+      "# Archive\n\n## Archived 2026-11-01\n- [x] z ✅ 2026-10-01\n\n## Archived 2026-12-18\n- [x] a ✅ 2026-01-01\n",
+    );
+    assert.equal(main.content, "- [ ] b\n");
+  });
+  it("writes nothing when there is nothing to archive", async () => {
+    const main = new FakeRemote("- [ ] a\n");
+    const archive = new FakeRemote(null);
+    const r = await archiveCompleted(main, archive, { cutoff: null, today: TODAY });
+    assert.equal(r.moved, 0);
+    assert.equal(main.puts + archive.puts, 0);
+  });
+  it("can be re-run after a failure between the two writes without duplicating", async () => {
+    const main = new FakeRemote("- [x] a ✅ 2026-01-01\n- [ ] b\n");
+    const archive = new FakeRemote(null);
+    const realPut = main.put.bind(main);
+    main.put = async () => {
+      throw new NetworkError();
+    };
+    await assert.rejects(archiveCompleted(main, archive, { cutoff: null, today: TODAY }), NetworkError);
+    assert.equal(main.content, "- [x] a ✅ 2026-01-01\n- [ ] b\n"); // task file untouched
+    main.put = realPut;
+    await archiveCompleted(main, archive, { cutoff: null, today: TODAY });
+    assert.equal(main.content, "- [ ] b\n");
+    assert.equal(archive.content.split("- [x] a ✅ 2026-01-01").length - 1, 1); // exactly once
+  });
+  it("retries when the task file changed during archiving and keeps the other writer's change", async () => {
+    const main = new FakeRemote("- [x] a ✅ 2026-01-01\n- [ ] b\n");
+    const archive = new FakeRemote(null);
+    main.interfere = () => {
+      main.content += "- [ ] added elsewhere\n";
+      main.version++;
+    };
+    await archiveCompleted(main, archive, { cutoff: null, today: TODAY });
+    assert.equal(main.content, "- [ ] b\n- [ ] added elsewhere\n");
+    assert.equal(archive.content.split("- [x] a ✅ 2026-01-01").length - 1, 1);
+  });
+  it("derives the default archive path", () => {
+    assert.equal(defaultArchivePath("tasks.md"), "tasks-archive.md");
+    assert.equal(defaultArchivePath("notes/Routine Tasks.md"), "notes/Routine Tasks-archive.md");
+    assert.equal(defaultArchivePath("tasks"), "tasks-archive.md");
   });
 });

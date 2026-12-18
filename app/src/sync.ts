@@ -1,4 +1,4 @@
-import { type ISODate, appendTask, completeAt, parseTask, reopenAt } from "../../src/index.js";
+import { type ISODate, appendTask, completeAt, isDone, parseTask, reopenAt } from "../../src/index.js";
 
 /**
  * Edits are recorded as semantic operations, not file diffs, so they can be replayed
@@ -104,6 +104,78 @@ export async function flush(remote: Remote, ops: Op[], maxAttempts = 4): Promise
     try {
       const newSha = await remote.put(md, sha, commitMessage(ops));
       return { content: md, sha: newSha, applied, skipped };
+    } catch (e) {
+      if (e instanceof ConflictError && attempt < maxAttempts) continue;
+      throw e;
+    }
+  }
+}
+
+// ---------- archiving ----------
+
+/**
+ * Splits a file into the lines to keep and the completed task lines to archive.
+ * `cutoff`: archive tasks completed on or before this date (tasks with no completion date are kept).
+ * `null` archives every completed task.
+ */
+export function extractCompleted(md: string, cutoff: ISODate | null): { remaining: string; moved: string[] } {
+  const eol = md.includes("\r\n") ? "\r\n" : "\n";
+  const keep: string[] = [];
+  const moved: string[] = [];
+  for (const line of md.split(/\r?\n/)) {
+    const t = parseTask(line);
+    const archive = t && isDone(t) && (cutoff === null || (t.done !== null && t.done <= cutoff));
+    (archive ? moved : keep).push(line);
+  }
+  return { remaining: keep.join(eol), moved };
+}
+
+/** Appends lines to the archive file, skipping any already there so a retry never duplicates. */
+async function appendToArchive(archive: Remote, lines: string[], today: ISODate, maxAttempts: number): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const { content, sha } = await archive.get();
+    const have = new Set(content.split(/\r?\n/));
+    const fresh = lines.filter((l) => !have.has(l));
+    if (fresh.length === 0) return;
+    let base = content === "" ? "# Archive\n" : content;
+    if (!base.endsWith("\n")) base += "\n";
+    const next = `${base}\n## Archived ${today}\n${fresh.join("\n")}\n`;
+    try {
+      await archive.put(next, sha, `Archive: add ${fresh.length} completed task${fresh.length > 1 ? "s" : ""}`);
+      return;
+    } catch (e) {
+      if (e instanceof ConflictError && attempt < maxAttempts) continue;
+      throw e;
+    }
+  }
+}
+
+export interface ArchiveResult {
+  /** The task file after archiving. */
+  content: string;
+  sha: string | null;
+  moved: number;
+}
+
+/**
+ * Moves completed tasks from the task file to the archive file.
+ * The archive is written first and de-duplicated, so if the second write fails
+ * the whole operation can safely be run again.
+ */
+export async function archiveCompleted(
+  main: Remote,
+  archive: Remote,
+  opts: { cutoff: ISODate | null; today: ISODate },
+  maxAttempts = 4,
+): Promise<ArchiveResult> {
+  for (let attempt = 1; ; attempt++) {
+    const m = await main.get();
+    const { remaining, moved } = extractCompleted(m.content, opts.cutoff);
+    if (moved.length === 0) return { content: m.content, sha: m.sha, moved: 0 };
+    await appendToArchive(archive, moved, opts.today, maxAttempts);
+    try {
+      const sha = await main.put(remaining, m.sha, `Archive ${moved.length} completed task${moved.length > 1 ? "s" : ""}`);
+      return { content: remaining, sha, moved: moved.length };
     } catch (e) {
       if (e instanceof ConflictError && attempt < maxAttempts) continue;
       throw e;

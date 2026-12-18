@@ -8,6 +8,13 @@ export interface GitHubConfig {
   path: string;
   /** Fine-grained personal access token with Contents read/write on this repo only. */
   token: string;
+  /** Where archived (completed) tasks go. Defaults to the task file name plus "-archive". */
+  archivePath?: string;
+}
+
+/** "tasks.md" -> "tasks-archive.md", "notes/Routine Tasks.md" -> "notes/Routine Tasks-archive.md". */
+export function defaultArchivePath(path: string): string {
+  return path.replace(/(\.md)?$/i, "-archive.md");
 }
 
 export class NetworkError extends Error {

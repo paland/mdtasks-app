@@ -1,8 +1,20 @@
 import { build } from "esbuild";
+import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 const out = "dist";
+
+// Build stamp shown in the app's settings: the commit being built and today's date.
+let commit = process.env.GITHUB_SHA?.slice(0, 7);
+if (!commit) {
+  try {
+    commit = execSync("git rev-parse --short=7 HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    commit = "dev";
+  }
+}
+const build_info = { commit, date: new Date().toISOString().slice(0, 10) };
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 
@@ -14,6 +26,7 @@ await build({
   sourcemap: true,
   format: "esm",
   target: "es2020",
+  define: { __BUILD__: JSON.stringify(build_info) },
 });
 
 for (const f of ["index.html", "styles.css", "manifest.webmanifest"]) {

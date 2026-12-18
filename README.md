@@ -40,6 +40,15 @@ The token is stored in the browser only. Every change is a commit in the tasks r
     npm run typecheck
     npm run dev       # builds to dist/ and serves http://localhost:8080
 
+## Archiving and versions
+
+Settings > Archive moves completed tasks (all, or only those completed more than 7 or 30 days ago) out of the task file
+into an archive file, `tasks-archive.md` by default (configurable), grouped under an "Archived <date>" heading.
+The archive is written first and de-duplicated, so a failed run is safe to repeat.
+
+The bottom of the settings screen shows the build: the commit that was deployed and the build date. Compare it with
+the latest commit on `main` to confirm you have the newest version (reload twice after a deploy).
+
 ## How sync works
 
 Edits are saved locally first and queued as operations (add, complete, edit, delete). The queue is replayed
