@@ -244,7 +244,13 @@ function row(item: Item, today: ISODate): HTMLElement {
   if (w && !done) {
     chips.push(h("span", { class: `chip${w < today ? " overdue" : ""}` }, dateLabel(w, today)));
   }
-  if (task.recurrenceText) chips.push(h("span", { class: "chip" }, `\u21BB ${task.recurrenceText}`));
+  if (task.recurrenceText) {
+    const ok = task.recurrence !== null;
+    chips.push(h("span", {
+      class: ok ? "chip" : "chip overdue",
+      title: ok ? undefined : "Repeat rule not recognised: completing this will not create the next occurrence",
+    }, `${ok ? "\u21BB" : "\u26A0"} ${task.recurrenceText}`));
+  }
   return h("li", { class: done ? "task done" : "task" },
     h("button", {
       class: "check",
