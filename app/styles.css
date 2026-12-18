@@ -357,3 +357,40 @@ button:focus-visible {
   font-size: 14px;
   z-index: 10;
 }
+
+.section {
+  border-top: 1px solid var(--line);
+  margin: 12px 0 4px;
+  padding-top: 12px;
+}
+.section h4 {
+  margin: 0 0 4px;
+}
+.row-inline {
+  display: flex;
+  gap: 8px;
+}
+.row-inline select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 10px 12px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+.row-inline button {
+  padding: 10px 16px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.version {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  margin: 14px 0 0;
+}

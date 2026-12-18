@@ -1,6 +1,7 @@
 import {
   type ISODate,
   type Task,
+  addDays,
   diffDays,
   isDone,
   parseDocument,
@@ -8,9 +9,9 @@ import {
   serializeTask,
   todayISO,
 } from "../../src/index.js";
-import { AuthError, GitHubStorage, NetworkError } from "./github.js";
+import { AuthError, type GitHubConfig, GitHubStorage, NetworkError, defaultArchivePath } from "./github.js";
 import * as store from "./store.js";
-import { type Op, applyOp, flush } from "./sync.js";
+import { type Op, applyOp, archiveCompleted, flush } from "./sync.js";
 
 type View = "today" | "upcoming" | "done";
 type Status =
@@ -131,14 +132,55 @@ async function sync(): Promise<void> {
       toast(`${r.skipped.length} change${r.skipped.length > 1 ? "s were" : " was"} skipped: the task changed elsewhere`);
     }
   } catch (e) {
-    if (e instanceof NetworkError) status = { kind: "offline" };
-    else if (e instanceof AuthError) status = { kind: "error", msg: e.message };
-    else status = { kind: "error", msg: e instanceof Error ? e.message : "Sync failed" };
+    status = statusFor(e);
   } finally {
     syncing = false;
     render();
   }
   if (ok && queue.length > 0) scheduleSync(0);
+}
+
+function statusFor(e: unknown): Status {
+  if (e instanceof NetworkError) return { kind: "offline" };
+  if (e instanceof AuthError) return { kind: "error", msg: e.message };
+  return { kind: "error", msg: e instanceof Error ? e.message : "Sync failed" };
+}
+
+/** Moves completed tasks to the archive file. `days`: only those completed more than this many days ago; null: all. */
+async function archive(days: number | null): Promise<void> {
+  if (!cfg) return;
+  if (queue.length) await sync();
+  if (queue.length) {
+    toast("Could not sync your pending changes. Try again when you are online.");
+    return;
+  }
+  if (syncing) {
+    toast("A sync is in progress. Try again in a moment.");
+    return;
+  }
+  syncing = true;
+  status = { kind: "syncing" };
+  render();
+  try {
+    const today = todayISO();
+    const archivePath = cfg.archivePath || defaultArchivePath(cfg.path);
+    const r = await archiveCompleted(
+      new GitHubStorage(cfg),
+      new GitHubStorage({ ...cfg, path: archivePath }),
+      { cutoff: days === null ? null : addDays(today, -days), today },
+    );
+    cache = { content: r.content, sha: r.sha };
+    store.saveCache(cache);
+    local = rebuild();
+    status = { kind: "synced" };
+    toast(r.moved ? `Archived ${r.moved} task${r.moved > 1 ? "s" : ""} to ${archivePath}` : "Nothing to archive");
+  } catch (e) {
+    status = statusFor(e);
+    toast(`Archive failed: ${e instanceof Error ? e.message : "unknown error"}`);
+  } finally {
+    syncing = false;
+    render();
+  }
 }
 
 // ---------- rendering ----------
@@ -368,12 +410,20 @@ function openTaskForm(existing?: Item): void {
 }
 
 function openSettings(): void {
-  const c = cfg ?? { owner: "", repo: "", branch: "main", path: "tasks.md", token: "" };
+  const c: GitHubConfig = cfg ?? { owner: "", repo: "", branch: "main", path: "tasks.md", token: "" };
   const owner = h("input", { type: "text", value: c.owner, placeholder: "your-username", autocapitalize: "none", autocomplete: "off" });
   const repo = h("input", { type: "text", value: c.repo, placeholder: "tasks", autocapitalize: "none", autocomplete: "off" });
   const branch = h("input", { type: "text", value: c.branch, autocapitalize: "none" });
   const path = h("input", { type: "text", value: c.path, autocapitalize: "none" });
+  const archivePath = h("input", { type: "text", value: c.archivePath ?? "", placeholder: defaultArchivePath(c.path), autocapitalize: "none" });
+  path.addEventListener("input", () => {
+    archivePath.placeholder = defaultArchivePath(path.value.trim() || "tasks.md");
+  });
   const token = h("input", { type: "password", value: c.token, placeholder: "github_pat_...", autocomplete: "off" });
+  const archiveAge = h("select", {},
+    h("option", { value: "7" }, "Older than 7 days"),
+    h("option", { value: "30" }, "Older than 30 days"),
+    h("option", { value: "all" }, "All completed"));
   const err = h("div", { class: "error", role: "alert" });
 
   openDialog((dlg) => {
@@ -385,8 +435,24 @@ function openSettings(): void {
         ". The token is stored only in this browser."),
       h("div", { class: "row2" }, field("Owner", owner), field("Repo", repo)),
       h("div", { class: "row2" }, field("Branch", branch), field("File path", path)),
+      field("Archive file", archivePath, "Optional. Completed tasks are moved here when you archive."),
       field("Token", token),
       err,
+      cfg ? h("div", { class: "section" },
+        h("h4", {}, "Archive"),
+        h("p", { class: "help" }, "Move completed tasks out of your task file into the archive file. Age is counted from the completion date. Uses the saved settings."),
+        h("div", { class: "row-inline" },
+          archiveAge,
+          h("button", {
+            type: "button",
+            onclick: () => {
+              const v = archiveAge.value;
+              dlg.close();
+              void archive(v === "all" ? null : Number(v));
+            },
+          }, "Archive now"),
+        ),
+      ) : null,
       h("div", { class: "actions" },
         cfg ? h("button", {
           type: "button",
@@ -408,15 +474,17 @@ function openSettings(): void {
         h("button", { type: "button", onclick: () => dlg.close() }, "Cancel"),
         h("button", { type: "submit", class: "primary" }, "Save"),
       ),
+      h("p", { class: "version" }, `Version ${__BUILD__.commit} \u00B7 built ${__BUILD__.date}`),
     );
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const next = {
+      const next: GitHubConfig = {
         owner: owner.value.trim(),
         repo: repo.value.trim(),
         branch: branch.value.trim() || "main",
         path: path.value.trim().replace(/^\/+/, "") || "tasks.md",
         token: token.value.trim(),
+        ...(archivePath.value.trim() ? { archivePath: archivePath.value.trim().replace(/^\/+/, "") } : {}),
       };
       if (!next.owner || !next.repo || !next.token) {
         err.textContent = "Owner, repo and token are required.";
