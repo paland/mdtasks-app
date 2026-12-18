@@ -22,7 +22,10 @@ createServer(async (req, res) => {
     const file = join(root, p);
     if (!file.startsWith(root)) throw new Error("bad path");
     const body = await readFile(file);
-    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" });
+    const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream" };
+    // PAGES_CACHE=1 mimics GitHub Pages, which tells browsers to cache every file for 10 minutes.
+    if (process.env.PAGES_CACHE) headers["Cache-Control"] = "max-age=600";
+    res.writeHead(200, headers);
     res.end(body);
   } catch {
     res.writeHead(404);
