@@ -39,6 +39,7 @@ The token is stored in the browser only. Every change is a commit in the tasks r
     npm test          # library, sync engine and GitHub client tests
     npm run typecheck
     npm run dev       # builds to dist/ and serves http://localhost:8080
+                      # (PAGES_CACHE=1 adds GitHub Pages' 10-minute cache header to test update behaviour)
 
 ## Archiving and versions
 
