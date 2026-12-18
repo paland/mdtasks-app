@@ -205,7 +205,7 @@ ul {
   color: var(--muted);
   text-decoration: line-through;
 }
-.tag {
+.chip.tag {
   color: var(--accent);
 }
 

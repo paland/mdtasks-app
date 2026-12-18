@@ -253,3 +253,28 @@ describe("archiving", () => {
     assert.equal(defaultArchivePath("tasks"), "tasks-archive.md");
   });
 });
+
+describe("splitTags", () => {
+  it("moves tags out of the text and keeps their order", async () => {
+    const { splitTags } = await import("../app/src/tags.js");
+    assert.deepEqual(splitTags("Check on plants #Admin #home"), { text: "Check on plants", tags: ["#Admin", "#home"] });
+    assert.deepEqual(splitTags("Acorn 💰 $89.99 #2w #autopay #subscription"), {
+      text: "Acorn 💰 $89.99",
+      tags: ["#2w", "#autopay", "#subscription"],
+    });
+  });
+  it("handles tags in the middle, duplicates and nested tags", async () => {
+    const { splitTags } = await import("../app/src/tags.js");
+    assert.deepEqual(splitTags("Pay #bills rent #bills #home/utilities"), { text: "Pay rent", tags: ["#bills", "#home/utilities"] });
+  });
+  it("leaves text without tags, and things that are not tags, alone", async () => {
+    const { splitTags } = await import("../app/src/tags.js");
+    assert.deepEqual(splitTags("Learn C# basics"), { text: "Learn C# basics", tags: [] });
+    assert.deepEqual(splitTags("Order #123 from shop"), { text: "Order from shop", tags: ["#123"] });
+    assert.deepEqual(splitTags("Plain task"), { text: "Plain task", tags: [] });
+  });
+  it("keeps the original text when it is only tags", async () => {
+    const { splitTags } = await import("../app/src/tags.js");
+    assert.deepEqual(splitTags("#inbox #todo"), { text: "#inbox #todo", tags: [] });
+  });
+});
