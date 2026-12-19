@@ -10,7 +10,13 @@ const K = {
   config: "mdtasks.config",
   cache: "mdtasks.cache",
   queue: "mdtasks.queue",
+  prefs: "mdtasks.prefs",
 };
+
+export interface Prefs {
+  /** Show bills (tasks with the money bag emoji) in Today, Upcoming and Done, not just the Bills tab. */
+  showBills: boolean;
+}
 
 function read<T>(key: string): T | null {
   try {
@@ -33,6 +39,8 @@ export const loadConfig = () => read<GitHubConfig>(K.config);
 export const saveConfig = (c: GitHubConfig) => write(K.config, c);
 export const loadCache = () => read<Cache>(K.cache);
 export const saveCache = (c: Cache) => write(K.cache, c);
+export const loadPrefs = (): Prefs => ({ showBills: false, ...read<Partial<Prefs>>(K.prefs) });
+export const savePrefs = (p: Prefs) => write(K.prefs, p);
 export const loadQueue = () => read<Op[]>(K.queue) ?? [];
 export const saveQueue = (q: Op[]) => write(K.queue, q);
 
