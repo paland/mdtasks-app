@@ -394,3 +394,15 @@ button:focus-visible {
   text-align: center;
   margin: 14px 0 0;
 }
+
+.total {
+  float: right;
+  color: var(--text);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+h2.overdue .total {
+  color: var(--danger);
+}

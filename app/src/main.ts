@@ -10,11 +10,12 @@ import {
   todayISO,
 } from "../../src/index.js";
 import { AuthError, type GitHubConfig, GitHubStorage, NetworkError, defaultArchivePath } from "./github.js";
+import { BILL_TITLES, formatMoney, groupBills } from "./bills.js";
 import * as store from "./store.js";
 import { splitTags } from "./tags.js";
 import { type Op, applyOp, archiveCompleted, flush } from "./sync.js";
 
-type View = "today" | "upcoming" | "done";
+type View = "today" | "upcoming" | "bills" | "done";
 type Status =
   | { kind: "unconfigured" }
   | { kind: "synced" }
@@ -228,14 +229,15 @@ function tabs(): HTMLElement {
         render();
       },
     }, label);
-  return h("nav", {}, tab("today", "Today"), tab("upcoming", "Upcoming"), tab("done", "Done"));
+  return h("nav", {}, tab("today", "Today"), tab("upcoming", "Upcoming"), tab("bills", "Bills"), tab("done", "Done"));
 }
 
 function list(all: Item[], today: ISODate): HTMLElement {
   const root = h("div", { class: "lists" });
-  const section = (title: string, rows: Item[], cls = "") => {
+  const section = (title: string, rows: Item[], cls = "", total: string | null = null) => {
     if (!rows.length) return;
-    root.append(h("section", {}, h("h2", { class: cls }, `${title} `, h("span", { class: "count" }, String(rows.length))),
+    root.append(h("section", {}, h("h2", { class: cls }, `${title} `, h("span", { class: "count" }, String(rows.length)),
+      total ? h("span", { class: "total" }, total) : null),
       h("ul", {}, ...rows.map((r) => row(r, today)))));
   };
 
@@ -250,6 +252,12 @@ function list(all: Item[], today: ISODate): HTMLElement {
     section("Today", open.filter((i) => when(i.task) === today));
     section("No date", open.filter((i) => !when(i.task)));
     if (!root.hasChildNodes()) root.append(h("p", { class: "empty" }, "Nothing due. Tap + to add a task."));
+  } else if (view === "bills") {
+    for (const g of groupBills(all.filter((i) => isOpen(i.task)), today)) {
+      const total = formatMoney(g.total) + (g.missing ? ` + ${g.missing} no amount` : "");
+      section(BILL_TITLES[g.bucket], g.items, g.bucket === "overdue" ? "overdue" : "", total);
+    }
+    if (!root.hasChildNodes()) root.append(h("p", { class: "empty" }, "No bills due soon."));
   } else if (view === "upcoming") {
     const open = all.filter((i) => isOpen(i.task) && (when(i.task) ?? "") > today).sort(byWhen);
     const groups = new Map<string, Item[]>();
