@@ -10,7 +10,7 @@ import {
   todayISO,
 } from "../../src/index.js";
 import { AuthError, type GitHubConfig, GitHubStorage, NetworkError, defaultArchivePath } from "./github.js";
-import { BILL_TITLES, formatMoney, groupBills } from "./bills.js";
+import { BILL_TITLES, formatMoney, groupBills, isBill } from "./bills.js";
 import * as store from "./store.js";
 import { splitTags } from "./tags.js";
 import { type Op, applyOp, archiveCompleted, flush } from "./sync.js";
@@ -34,6 +34,7 @@ let cache: store.Cache = store.loadCache() ?? { content: "", sha: null };
 const queue: Op[] = store.loadQueue();
 let local = rebuild();
 let view: View = "today";
+let showBills = store.loadPrefs().showBills;
 let status: Status = cfg ? { kind: "synced" } : { kind: "unconfigured" };
 let syncing = false;
 let syncTimer: number | undefined;
@@ -232,8 +233,10 @@ function tabs(): HTMLElement {
   return h("nav", {}, tab("today", "Today"), tab("upcoming", "Upcoming"), tab("bills", "Bills"), tab("done", "Done"));
 }
 
-function list(all: Item[], today: ISODate): HTMLElement {
+function list(everything: Item[], today: ISODate): HTMLElement {
   const root = h("div", { class: "lists" });
+  // Bills have their own tab; hide them elsewhere unless the user turned that on in settings.
+  const all = showBills ? everything : everything.filter((i) => !isBill(i.task));
   const section = (title: string, rows: Item[], cls = "", total: string | null = null) => {
     if (!rows.length) return;
     root.append(h("section", {}, h("h2", { class: cls }, `${title} `, h("span", { class: "count" }, String(rows.length)),
@@ -253,7 +256,7 @@ function list(all: Item[], today: ISODate): HTMLElement {
     section("No date", open.filter((i) => !when(i.task)));
     if (!root.hasChildNodes()) root.append(h("p", { class: "empty" }, "Nothing due. Tap + to add a task."));
   } else if (view === "bills") {
-    for (const g of groupBills(all.filter((i) => isOpen(i.task)), today)) {
+    for (const g of groupBills(everything.filter((i) => isOpen(i.task)), today)) {
       const total = formatMoney(g.total) + (g.missing ? ` + ${g.missing} no amount` : "");
       section(BILL_TITLES[g.bucket], g.items, g.bucket === "overdue" ? "overdue" : "", total);
     }
@@ -426,6 +429,12 @@ function openSettings(): void {
     archivePath.placeholder = defaultArchivePath(path.value.trim() || "tasks.md");
   });
   const token = h("input", { type: "password", value: c.token, placeholder: "github_pat_...", autocomplete: "off" });
+  const showBillsBox = h("input", { type: "checkbox", checked: showBills });
+  showBillsBox.addEventListener("change", () => {
+    showBills = showBillsBox.checked;
+    store.savePrefs({ showBills });
+    render();
+  });
   const archiveAge = h("select", {},
     h("option", { value: "7" }, "Older than 7 days"),
     h("option", { value: "30" }, "Older than 30 days"),
@@ -444,6 +453,11 @@ function openSettings(): void {
       field("Archive file", archivePath, "Optional. Completed tasks are moved here when you archive."),
       field("Token", token),
       err,
+      h("div", { class: "section" },
+        h("h4", {}, "Display"),
+        h("label", { class: "check-row" }, showBillsBox, h("span", {}, "Show bills in Today, Upcoming and Done")),
+        h("p", { class: "help" }, "Bills are tasks with \u{1F4B0} in them. They always appear in the Bills tab."),
+      ),
       cfg ? h("div", { class: "section" },
         h("h4", {}, "Archive"),
         h("p", { class: "help" }, "Move completed tasks out of your task file into the archive file. Age is counted from the completion date. Uses the saved settings."),
